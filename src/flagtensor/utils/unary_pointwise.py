@@ -45,6 +45,7 @@ except Exception:
     _VENDOR_NAME = None
 _IS_ASCEND = _VENDOR_NAME == "ascend"
 _IS_KUNLUNXIN = _VENDOR_NAME == "kunlunxin"
+_IS_ILUVATAR = _VENDOR_NAME == "iluvatar"
 
 
 # ---------------------------------------------------------------------------
@@ -870,6 +871,22 @@ def _build_sinh_exp_pair_variant(scalar_fn):
             return 0.5 * (libdevice.exp2(xf * log2e) - libdevice.exp2(-xf * log2e))
         return _variant
 
+    if _IS_ILUVATAR:
+        # CoreX lowers ``tl.exp`` to the accurate libdevice ``expf`` (a scaling
+        # pass plus the hardware ``ex2`` approximation and a correction),
+        # whereas ``tl.exp2`` maps straight to the hardware ``ex2`` -- the same
+        # trade the tanh / sigmoid / swish families already make on this
+        # backend and on NVIDIA.  sinh is evaluated with two ex2 + two
+        # multiplies instead of two expf calls; on the >= 1M-element benchmark
+        # shapes the op is transcendental-throughput bound, which is what keeps
+        # its speedup against ``torch.sinh`` below the floor.
+        @triton.jit
+        def _variant(x):
+            log2e: tl.constexpr = 1.4426950408889634
+            xf = x.to(tl.float32)
+            return 0.5 * (tl.exp2(xf * log2e) - tl.exp2(-xf * log2e))
+        return _variant
+
     @triton.jit
     def _variant(x):
         xf = x.to(tl.float32)
@@ -886,6 +903,20 @@ def _build_sinh_exp_recip_variant(scalar_fn):
             log2e: tl.constexpr = 1.4426950408889634
             xf = x.to(tl.float32)
             exp_pos = libdevice.exp2(xf * log2e)
+            return 0.5 * (exp_pos - 1.0 / exp_pos)
+        return _variant
+
+    if _IS_ILUVATAR:
+        # Second exp2-based form for the autotuner: one ex2 plus a reciprocal
+        # instead of two ex2.  Both variants avoid ``expf`` so a pick made on
+        # a noisy small-shape measurement cannot fall back to the slow path;
+        # at the larger shapes the two are close enough that either wins
+        # gracefully.
+        @triton.jit
+        def _variant(x):
+            log2e: tl.constexpr = 1.4426950408889634
+            xf = x.to(tl.float32)
+            exp_pos = tl.exp2(xf * log2e)
             return 0.5 * (exp_pos - 1.0 / exp_pos)
         return _variant
 
