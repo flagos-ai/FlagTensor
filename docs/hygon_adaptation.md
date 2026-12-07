@@ -139,6 +139,13 @@ if _vendor not in ("nvidia", "ppu", "iluvatar", "kunlunxin", "hygon", "unknown")
 > 但 2026-10 之前的代码里白名单实际是 `("nvidia", "ppu", "kunlunxin", "hygon",
 > "unknown")` —— 并不含 `iluvatar`, 也就是说天数当时仍在跑 8 个算子。新规则下两者
 > 都是 16, 该不一致不再存在。
+>
+> **2026-12 取代说明**: 上面这条「按厂商区分」的规则也被取消 —— 现在**所有厂商 (含
+> NVIDIA) 都只跑同一套 16 算子**, 目的是让 NVIDIA 与各国产后端跑同样的算子列表、
+> 出同样结构的验收报告, 同时把单次运行的工作量从 34 个算子降到 16 个。需要全量时
+> 仍要显式加 `--full-suite`, 或用 `--ops` / `--op-list-file` 指定。代码对应
+> `tools/run_tests.py` 里的 `_SUITE_OPS` (原 `_NON_NVIDIA_OPS`), 该判定已不再读取
+> `vendor`。
 
 ## 4. 现有 vendor 兼容性保证
 
