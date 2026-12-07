@@ -104,6 +104,14 @@ else
 fi
 if [[ "$python_mm" =~ $python_re ]]; then
   step_ok "$python_version"
+elif [[ "$BACKEND" == "nvidia" ]] && python3 -c "import torch, triton" 2>/dev/null; then
+  # The range above is what the FlagTree wheels are published for, but
+  # FlagTree is optional on NVIDIA (see the install step below): the tests
+  # run on the installed torch/triton, which is what this backend actually
+  # needs. Rejecting e.g. Python 3.13 with a working torch+triton aborted
+  # setup before it could install cuTensor, which is the one dependency the
+  # NVIDIA path is responsible for.
+  step_warn "$python_version (outside FlagTree's $python_req, but torch/triton import -- continuing)"
 else
   printf "  %s $RED[UNSUPPORTED]$NC (need $python_req)\n" "$python_version"
   exit 1
@@ -215,14 +223,13 @@ python3 -m pip install --upgrade pip -q && step_ok "done"
 # ---------------------------------------------------------------------------
 if [[ "$BACKEND" == "nvidia" ]]; then
   printf "Installing cuTensor ... "
+  # The wheel alone is enough: flagtensor.cutensor loads the unversioned
+  # ``libcutensor.so`` when the system provides one and otherwise falls back
+  # to the versioned library inside the wheel, so no root-owned symlink and
+  # no LD_LIBRARY_PATH are required. (Writing /usr/lib needs root, and on the
+  # machines where that failed the old step still reported "[OK]", leaving a
+  # cuTensor-less environment in which every benchmark was skipped.)
   python3 -m pip install -q cutensor-cu12 && step_ok "done"
-  printf "Linking libcutensor.so ... "
-  if [ ! -f /usr/lib/x86_64-linux-gnu/libcutensor.so ]; then
-    ln -sf "$(python3 -c 'import cutensor; print(cutensor.__path__[0])')/lib/libcutensor.so.2" \
-      /usr/lib/x86_64-linux-gnu/libcutensor.so 2>/dev/null && step_ok "done" || step_ok "skipped (non-root)"
-  else
-    step_ok "exists"
-  fi
 fi
 # PPU / Iluvatar / Hygon / Kunlunxin baselines are PyTorch-native ops
 # dispatched to the vendor libraries shipped with their SDKs — the only
@@ -400,10 +407,23 @@ fi
 FLAGTREE_SPEC="${FLAGTREE_PKG:-$FLAGTREE_SPEC}"
 if [[ -n "$FLAGTREE_SPEC" ]]; then
   printf "Installing FlagTree (%s) ... " "$FLAGTREE_SPEC"
-  python3 -m pip install --no-cache-dir -q \
-    --index-url="$FLAGOS_PYPI" \
-    --trusted-host="$FLAGOS_HOST" \
-    "$FLAGTREE_SPEC" --no-deps && step_ok "done"
+  # The FlagOS index is an internal mirror and is not reachable from every
+  # network. On NVIDIA the tests run on the installed (upstream) Triton as
+  # well, so a failed FlagTree install there is a warning rather than the
+  # `set -e` abort that used to kill a one-shot setup before it ever reached
+  # the tests. The other backends keep the hard failure: their FlagTree
+  # build carries the vendor Triton plugin and is re-checked by the verify
+  # step below.
+  if python3 -m pip install --no-cache-dir -q \
+      --index-url="$FLAGOS_PYPI" \
+      --trusted-host="$FLAGOS_HOST" \
+      "$FLAGTREE_SPEC" --no-deps; then
+    step_ok "done"
+  elif [[ "$BACKEND" == "nvidia" ]]; then
+    step_warn "not installed (index unreachable?); continuing with the installed Triton"
+  else
+    step_fail "FlagTree install failed (network?)"
+  fi
 else
   step_warn "no FlagTree build installed for backend '$BACKEND'; using the SDK-bundled Triton"
 fi
@@ -557,6 +577,15 @@ if backend == "iluvatar":
     print(f"Triton (FlagTree): {triton.__version__} @ {triton.__file__}")
 elif backend == "nvidia":
     from flagtensor.cutensor import CUTENSOR_AVAILABLE
+    if not CUTENSOR_AVAILABLE:
+        # Fail here rather than let every benchmark report "vendor baseline
+        # unavailable" later: a green setup with no cuTensor is exactly the
+        # state that made the NVIDIA performance stage unreproducible.
+        raise SystemExit(
+            "cuTensor unavailable: the accuracy stage would pass but every "
+            "benchmark would be skipped.\n"
+            "Install it with `pip install cutensor-cu12` (see README)."
+        )
     print(f"cuTensor available: {CUTENSOR_AVAILABLE}")
 elif backend == "metax":
     import triton
