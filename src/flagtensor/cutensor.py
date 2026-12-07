@@ -753,12 +753,41 @@ def _resolve_operator(op, mapping, kind):
         raise ValueError(f"unsupported {kind} operator: {op}")
     return mapping[key]
 
-try:
-    libcutensor = ctypes.CDLL("libcutensor.so")
-    CUTENSOR_AVAILABLE = True
-except OSError:
-    libcutensor = None
-    CUTENSOR_AVAILABLE = False
+
+def _load_libcutensor():
+    """Load the cuTensor shared library, or ``None`` when it is not installed.
+
+    The unversioned ``libcutensor.so`` is what a system-wide cuTensor install
+    (and the Dockerfile's symlink) provides, so it is tried first and stays the
+    preferred name.
+
+    The ``cutensor-cu12`` wheel, however, only ships the versioned
+    ``libcutensor.so.2`` *inside the package directory*, which the dynamic
+    loader never searches: a plain ``pip install cutensor-cu12`` would leave
+    cuTensor unusable and every NVIDIA benchmark silently report "vendor
+    baseline unavailable". Fall back to the wheel's copy by absolute path so
+    the wheel alone is a complete install; ``torch`` is already imported above,
+    so the wheel's ``libcublasLt`` dependency is resolvable.
+    """
+    try:
+        return ctypes.CDLL("libcutensor.so")
+    except OSError:
+        pass
+    try:
+        import cutensor
+        lib_dir = cutensor.__path__[0] + "/lib"
+    except (ImportError, AttributeError, IndexError):
+        return None
+    for name in ("libcutensor.so.2", "libcutensor.so"):
+        try:
+            return ctypes.CDLL(lib_dir + "/" + name)
+        except OSError:
+            continue
+    return None
+
+
+libcutensor = _load_libcutensor()
+CUTENSOR_AVAILABLE = libcutensor is not None
 
 # Some non-NVIDIA SDKs (e.g. Iluvatar CoreX) ship a placeholder
 # libcutensor.so that dlopens successfully but lacks the symbols this module
