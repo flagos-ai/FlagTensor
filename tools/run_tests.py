@@ -1048,23 +1048,20 @@ def main():
     ops = get_ops_to_test()
 
     # -------------------------------------------------------------------
-    # Vendor-gated operator selection
+    # Operator selection — one shared suite for every vendor
     #
-    # NVIDIA runs the full suite picked by --stages (34 of the 36 registry
-    # entries at the default --stages stable).  Every other vendor — PPU,
-    # Hygon, Ascend, Iluvatar, MThreads, MetaX, Enflame, T-Head, Kunlunxin,
-    # plus the "unknown" fallback used when detection fails — runs the fixed
-    # 16-operator suite below.  Those backends are in a pilot /
-    # phased-delivery stage: pinning one suite keeps acceptance reports
-    # comparable across vendors and avoids noisy failures from operators
-    # still being stabilised there.  Detection failure ("unknown") is
-    # treated as a non-NVIDIA vendor on purpose: unknown must not silently
-    # buy a 34-operator run.
+    # Every vendor runs the same fixed suite below, NVIDIA included: the
+    # backends in a pilot / phased-delivery stage need it to keep acceptance
+    # reports comparable across vendors, and pinning NVIDIA to the same set
+    # means one command produces the same operator list everywhere (and a
+    # comparable amount of work: 16 operators instead of the 34 that
+    # ``--stages stable`` selects from the registry).
     #
-    # Override with --ops / --op-list-file (an explicit list always wins) or
-    # with --full-suite (skip this gate on any vendor).
+    # The registry still holds the wider catalogue; ``--stages`` picks from
+    # it and ``--full-suite`` restores the unrestricted selection. An explicit
+    # ``--ops`` / ``--op-list-file`` always wins over this gate.
     # -------------------------------------------------------------------
-    _NON_NVIDIA_OPS = {
+    _SUITE_OPS = {
         # binary
         "CUTENSOR_OP_MUL",
         "CUTENSOR_OP_MIN",
@@ -1092,22 +1089,24 @@ def main():
         # Explicit operator list from CLI takes precedence — no filtering.
         pass
     elif OPTS.full_suite:
-        pinfo("--full-suite: skipping the non-NVIDIA operator restriction.")
+        pinfo(
+            f"--full-suite: running every operator selected by --stages "
+            f"({len(ops)}), without the {len(_SUITE_OPS)}-op restriction."
+        )
     else:
-        _vendor = ENV_INFO.get("torch", {}).get("vendor", "unknown")
-        if _vendor != "nvidia":
-            ops = [o for o in ops if o in _NON_NVIDIA_OPS]
-            if not ops:
-                pwarn(
-                    f"Vendor '{_vendor}': no operator of the {len(_NON_NVIDIA_OPS)}-op "
-                    "non-NVIDIA suite matched the selected stages. Nothing to run. "
-                    "(Override with --ops, --op-list-file or --full-suite.)"
-                )
-                sys.exit(0)
-            pinfo(
-                f"Vendor '{_vendor}' is not NVIDIA: restricted to the "
-                f"{len(_NON_NVIDIA_OPS)}-op suite ({len(ops)} match the selected stages)."
+        _total = len(ops)
+        ops = [o for o in ops if o in _SUITE_OPS]
+        if not ops:
+            pwarn(
+                f"No operator of the {len(_SUITE_OPS)}-op suite matched the "
+                "selected stages. Nothing to run. "
+                "(Override with --ops, --op-list-file or --full-suite.)"
             )
+            sys.exit(0)
+        pinfo(
+            f"Restricted to the {len(_SUITE_OPS)}-op suite "
+            f"({len(ops)} of {_total} staged operators)."
+        )
 
     op_count = len(ops)
     if op_count == 0:
