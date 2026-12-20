@@ -2,6 +2,8 @@ ARG BASE_IMAGE=nvidia/cuda:12.6.0-devel-rockylinux9
 FROM ${BASE_IMAGE}
 
 ARG FLAGOS_YUM
+ARG FLAGOS_YUM_KEY=https://resource.flagos.net/repository/apt-keys/pub/flagos-yum-public-key.asc
+ARG FLAGOS_YUM_KEY_FPR=BAC59D4CD29DC04EBC87DB976F459D549AF10EA3
 COPY packaging/rpm/prepare-build-env.sh /tmp/prepare-build-env.sh
 RUN bash /tmp/prepare-build-env.sh
 
@@ -13,7 +15,11 @@ RUN if ls /tmp/local-deps/libtriton-jit-nvidia*.rpm >/dev/null 2>&1; then \
         dnf install -y /tmp/local-deps/libtriton-jit-nvidia-[0-9]*.rpm \
           /tmp/local-deps/libtriton-jit-nvidia-devel-*.rpm; \
     else \
-        dnf install -y libtriton-jit-nvidia-devel; \
+        FLAGOS_YUM="${FLAGOS_YUM:-}" \
+        FLAGOS_YUM_KEY="${FLAGOS_YUM_KEY}" \
+        FLAGOS_YUM_KEY_FPR="${FLAGOS_YUM_KEY_FPR}" \
+          bash /tmp/prepare-build-env.sh --configure-repo \
+        && dnf install -y libtriton-jit-nvidia-devel; \
     fi \
     && dnf clean all
 
