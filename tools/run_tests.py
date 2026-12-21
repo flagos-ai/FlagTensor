@@ -1054,8 +1054,8 @@ def main():
     # backends in a pilot / phased-delivery stage need it to keep acceptance
     # reports comparable across vendors, and pinning NVIDIA to the same set
     # means one command produces the same operator list everywhere (and a
-    # comparable amount of work: 16 operators instead of the 34 that
-    # ``--stages stable`` selects from the registry).
+    # comparable amount of work: a 20-operator suite, with stage filtering
+    # still applied (BlockSparseContraction is experimental).
     #
     # The registry still holds the wider catalogue; ``--stages`` picks from
     # it and ``--full-suite`` restores the unrestricted selection. An explicit
@@ -1074,6 +1074,7 @@ def main():
         # trigonometric / inverse trigonometric
         "CUTENSOR_OP_ASIN",
         "CUTENSOR_OP_ACOS",
+        "CUTENSOR_OP_TAN",
         # activations
         "CUTENSOR_OP_SOFT_SIGN",
         "CUTENSOR_OP_SWISH",
@@ -1084,6 +1085,10 @@ def main():
         # rounding
         "CUTENSOR_OP_FLOOR",
         "CUTENSOR_OP_CEIL",
+        # contraction / trinary / sparse
+        "Contraction",
+        "ElementwiseTrinary",
+        "BlockSparseContraction",
     }
     if OPTS.ops or OPTS.op_list_file:
         # Explicit operator list from CLI takes precedence — no filtering.
