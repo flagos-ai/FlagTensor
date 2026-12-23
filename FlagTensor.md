@@ -1,8 +1,8 @@
-# FlagTensor 算子测试结果
+# FlagTensor Operator Benchmark Results
 
-> 更新时间：2026-12-24 00:04（UTC+8）
+> Last updated 2026-12-24 00:04 (UTC+8)
 
-| 算子 | 算子标准命名 | BW1000 | BI-V150 | Ascend910B | C550 | H800 | PPU-ZW810E | MTT S5000 | P800 | S60 | H100 | H20 | W7900D | BW1100 | L600 |
+| Operator | Standard Operator Name | BW1000 | BI-V150 | Ascend910B | C550 | H800 | PPU-ZW810E | MTT S5000 | P800 | S60 | H100 | H20 | W7900D | BW1100 | L600 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | CUTENSOR_OP_ACOS | - | 1.46 | 1.72 | 1.18 | 1.31 | 1.61 | 1.38 | / | / | / | / | / | / | / | / |
 | CUTENSOR_OP_ACOSH | - | 2.21 | 1.75 | 1.07 | 1.23 | 1.66 | 1.59 | / | / | / | / | / | / | / | / |
