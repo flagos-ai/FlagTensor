@@ -32,7 +32,7 @@ WORKDIR /workspace/FlagTensor
 # spec is the single change a release refresh needs.
 RUN SPEC_VERSION=$(awk '/^Version:/{print $2; exit}' packaging/rpm/specs/flagtensor.spec) \
     && tar czf /root/rpmbuild/SOURCES/flagtensor-${SPEC_VERSION}.tar.gz \
-        --transform "s,^[.],flagtensor-${SPEC_VERSION}," \
+        --transform "s,^[.],flagtensor-${SPEC_VERSION},S" \
         --exclude='.git' --exclude='build' --exclude='debian-packages' \
         --exclude='rpm-packages' .
 
