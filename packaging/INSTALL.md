@@ -10,9 +10,9 @@ packages:
 
 The native packages consume `libtriton-jit-nvidia` from the FlagOS package
 repository. Their PyTorch, Triton, Python, and CUDA versions must match the
-matrix used to build that runtime. The Debian build therefore uses each Ubuntu
-suite's native Python (Python 3.10 on Ubuntu 22.04, Python 3.12 on Ubuntu 24.04)
-with CUDA 12.8 and PyTorch 2.10+cu128, matching libtriton_jit.
+matrix used to build that runtime. The Debian build uses each Ubuntu suite's
+native Python. Ubuntu 22.04 uses Python 3.10. Ubuntu 24.04 uses the same
+CUDA 12.8 / Python 3.12 / PyTorch 2.10 environment as libtriton_jit.
 The RPM build likewise matches its CUDA 12.6 / Python 3.9 / PyTorch 2.8 /
 Triton 3.4 ABI matrix.
 
