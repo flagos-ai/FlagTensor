@@ -2,7 +2,7 @@
 
 # PyTorch and CUDA are supplied by the NVIDIA runtime rather than RPMs.
 # Keep automatic requirements for distro libraries, Python, and TritonJIT.
-%global __requires_exclude ^([(]python3([.][0-9]+)?dist[(](torch|triton)[)] .*[)]|python3([.][0-9]+)?dist[(](torch|triton|matplotlib|openpyxl|pyyaml)[)] .*|(libcuda[.]so[.]1|libtorch(_cpu|_cuda|_python)?[.]so|libc10(_cuda)?[.]so)[(][)][(]64bit[)])$
+%global __requires_exclude ^([(]python3([.][0-9]+)?dist[(](torch|triton)[)] .*[)]|python3([.][0-9]+)?dist[(](torch|triton|matplotlib|openpyxl|pyyaml)[)]( .*)?|(libcuda[.]so[.]1|libtorch(_cpu|_cuda|_python)?[.]so|libc10(_cuda)?[.]so)[(][)][(]64bit[)])$
 
 Name:           libflagtensor-nvidia
 Version:        0.3.0
