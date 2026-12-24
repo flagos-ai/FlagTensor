@@ -10,7 +10,8 @@ packages:
 
 The native packages consume `libtriton-jit-nvidia` from the FlagOS package
 repository. Their PyTorch, Triton, Python, and CUDA versions must match the
-matrix used to build that runtime. The packaging build therefore uses the same
+matrix used to build that runtime. The Debian build uses each Ubuntu suite's
+native Python. Ubuntu 22.04 uses Python 3.10. Ubuntu 24.04 uses the same
 CUDA 12.8 / Python 3.12 / PyTorch 2.10 environment as libtriton_jit.
 The RPM build uses the following distribution-specific environments:
 
@@ -29,9 +30,8 @@ Direct Docker builds can override it with the `FLAGOS_YUM` build argument.
 
 GPU-enabled PyTorch and Triton remain vendor runtime dependencies. They are not
 replaced with distro `python3-torch`, which is generally CPU-only. On the DEB
-target, matplotlib must also come from the Python 3.12 vendor environment:
-Ubuntu 22.04's package pulls in a CPython 3.10 NumPy extension that is not ABI
-compatible with the validated runtime.
+target, matplotlib is kept as an optional report dependency from the matching
+Python environment rather than a mandatory binary package dependency.
 
 For pre-publication validation, place the runtime and development packages from
 libtriton_jit CI under `packaging/debian/local-deps/` or
