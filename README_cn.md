@@ -120,7 +120,7 @@ r = flagtensor.gett(m, n)
 
 ## 运行测试
 
-各硬件平台的算子性能数据见仓库根目录的[算子性能测试结果（英文）](./FlagTensor-performance.md)。
+各硬件平台的算子性能数据见仓库根目录的[`FlagTensor-performance.md`](./FlagTensor-performance.md)（英文）。
 
 ```bash
 # 单个算子正确性测试
