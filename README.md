@@ -104,6 +104,8 @@ r = flagtensor.gett(m, n)
 
 ## Running Tests
 
+See [`FlagTensor-performance.md`](./FlagTensor-performance.md) in the repository root for operator benchmark results.
+
 ```bash
 # Single operator correctness test
 pytest tests/unary/test_abs.py -v
