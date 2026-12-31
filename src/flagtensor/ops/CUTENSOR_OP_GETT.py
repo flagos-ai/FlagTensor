@@ -24,6 +24,7 @@ _GETT_PREPARED_LAUNCHER_CACHE = {}
 
 
 _ILUVATAR = device.vendor_name == "iluvatar"
+_NVIDIA = device.vendor_name == "nvidia"
 # The MACA and CoreX builds used for acceptance reject a dot tile with K < 16.
 _USE_SMALL_K_KERNEL = device.vendor_name in ("metax", "iluvatar")
 _MIN_DOT_K = 16
@@ -55,10 +56,34 @@ _GETT_ILUVATAR_EXTRA_CONFIGS = [
     triton.Config({"BLOCK_M": 128, "BLOCK_N": 128, "BLOCK_K": 32, "GROUP_M": 8}, num_warps=8, num_stages=2),
 ]
 
+_GETT_NVIDIA_LONG_K_CONFIGS = [
+    triton.Config({"BLOCK_M": 16, "BLOCK_N": 16, "BLOCK_K": 64, "GROUP_M": 4}, num_warps=4, num_stages=3),
+    triton.Config({"BLOCK_M": 16, "BLOCK_N": 32, "BLOCK_K": 64, "GROUP_M": 4}, num_warps=4, num_stages=3),
+    triton.Config({"BLOCK_M": 32, "BLOCK_N": 32, "BLOCK_K": 64, "GROUP_M": 4}, num_warps=4, num_stages=3),
+]
+
+
+def _prune_nvidia_gett_configs(configs, named_args, **kwargs):
+    # Smaller output tiles expose more parallelism when the output is small
+    # and each program would otherwise spend many iterations reducing K.
+    if (
+        named_args["K"] >= 512
+        and 0 < named_args["M"] * named_args["N"] <= 32768
+        and not kwargs["TRANS_A"]
+        and not kwargs["TRANS_B"]
+    ):
+        return configs
+    return _GETT_BASE_CONFIGS
+
 
 @triton.autotune(
-    configs=_GETT_BASE_CONFIGS + (_GETT_ILUVATAR_EXTRA_CONFIGS if _ILUVATAR else []),
+    configs=(
+        _GETT_BASE_CONFIGS
+        + (_GETT_ILUVATAR_EXTRA_CONFIGS if _ILUVATAR else [])
+        + (_GETT_NVIDIA_LONG_K_CONFIGS if _NVIDIA else [])
+    ),
     key=["M", "N", "K", "TRANS_A", "TRANS_B"],
+    prune_configs_by={"early_config_prune": _prune_nvidia_gett_configs} if _NVIDIA else None,
 )
 @triton.jit
 def _gett_kernel(
@@ -363,6 +388,33 @@ def _validate_triton_gett_inputs(a, b, c, out):
             raise ValueError(f"output tensor shape mismatch: expected {(a.shape[0], b.shape[1])}, got {tuple(out.shape)}")
 
 
+def _supports_nvidia_shared_rhs(a, b, c, mode_a, mode_b, mode_c, mode_d, out):
+    return (
+        out is None
+        and a.ndim == 3
+        and b.ndim == 2
+        and a.dtype in (torch.float16, torch.bfloat16, torch.float32)
+        and a.device == b.device
+        and a.shape[2] == b.shape[0]
+        and a.numel() > 0
+        and b.numel() > 0
+        and a.is_contiguous()
+        and b.is_contiguous()
+        and (mode_a is None or tuple(mode_a) == (0, 1, 2))
+        and (mode_b is None or tuple(mode_b) == (2, 3))
+        and (mode_d is None or tuple(mode_d) == (0, 1, 3))
+        and (
+            c is None
+            or (
+                c.device == a.device
+                and c.shape == (a.shape[0], a.shape[1], b.shape[1])
+                and c.is_contiguous()
+                and (mode_c is None or tuple(mode_c) == (0, 1, 3))
+            )
+        )
+    )
+
+
 # ── General contraction path (replaces cuTensor fallback) ────────────────────
 
 def _contract_via_triton_gett(a, b, c, mode_a, mode_b, mode_c, mode_d, alpha, beta, out):
@@ -615,6 +667,15 @@ def contraction(a, b, *, c=None, alpha=1.0, beta=0.0, mode_a=None, mode_b=None, 
         raise ValueError("output tensor must be on CUDA")
     if out is not None and out.dtype != a.dtype:
         raise TypeError("output tensor must have the same dtype as inputs")
+
+    if _NVIDIA and _supports_nvidia_shared_rhs(a, b, c, mode_a, mode_b, mode_c, mode_d, out):
+        # All batches share B, so flatten A with a view and launch one GEMM.
+        output = a.new_empty((a.shape[0], a.shape[1], b.shape[1]))
+        _launch_gett_kernel(
+            a.flatten(0, 1), b, c.flatten(0, 1) if c is not None else None,
+            output.flatten(0, 1), alpha, beta,
+        )
+        return output
 
     # Fast path: default 2D case with supported dtypes
     if _supports_triton_gett(a, b, c, mode_a, mode_b, mode_c, mode_d):
