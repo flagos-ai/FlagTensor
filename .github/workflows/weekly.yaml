@@ -35,7 +35,7 @@ jobs:
   weekly:
     runs-on: [self-hosted, linux, x86_64, nvidia, a100]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Setup
         run: bash setup.sh
       - name: Full test
@@ -46,7 +46,7 @@ jobs:
             --gpus "${{ github.event.inputs.gpus || '0,1' }}" \
             --output-dir results
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: flagtensor-weekly-results
           path: results/
