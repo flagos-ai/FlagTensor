@@ -17,25 +17,16 @@ import triton
 import triton.language as tl
 
 from flagtensor.cutensor import _normalize_modes
+from flagtensor.runtime import device
 from flagtensor.runtime import is_on_accelerator as _is_on_accelerator
 
 _GETT_PREPARED_LAUNCHER_CACHE = {}
 
 
-def _is_iluvatar_vendor():
-    """True when the active vendor backend is Iluvatar CoreX.
-
-    Evaluated once at import; any failure conservatively keeps the
-    NVIDIA/PPU code paths (base configs, plain autotuner launches).
-    """
-    try:
-        from flagtensor import runtime as _rt
-        return _rt.device.vendor_name == "iluvatar"
-    except Exception:
-        return False
-
-
-_ILUVATAR = _is_iluvatar_vendor()
+_ILUVATAR = device.vendor_name == "iluvatar"
+# The MACA and CoreX builds used for acceptance reject a dot tile with K < 16.
+_USE_SMALL_K_KERNEL = device.vendor_name in ("metax", "iluvatar")
+_MIN_DOT_K = 16
 
 _GETT_BASE_CONFIGS = [
     triton.Config({"BLOCK_M": 64, "BLOCK_N": 64, "BLOCK_K": 32, "GROUP_M": 8}, num_warps=4, num_stages=3),
@@ -153,6 +144,33 @@ def _gett_kernel(
     tl.store(d_ptrs, acc, mask=d_mask)
 
 
+@triton.jit
+def _gett_small_k_kernel(
+    a_ptr, b_ptr, c_ptr, out_ptr,
+    M, N, K: tl.constexpr,
+    stride_am, stride_ak, stride_bk, stride_bn,
+    stride_cm, stride_cn, stride_dm, stride_dn,
+    alpha, beta,
+    HAS_C: tl.constexpr,
+    BLOCK_SIZE: tl.constexpr,
+):
+    offsets = tl.program_id(0) * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)
+    rows = offsets // N
+    cols = offsets % N
+    valid = offsets < M * N
+
+    acc = tl.full((BLOCK_SIZE,), 0, tl.float32)
+    for k in tl.static_range(K):
+        a = tl.load(a_ptr + rows * stride_am + k * stride_ak, mask=valid, other=0)
+        b = tl.load(b_ptr + k * stride_bk + cols * stride_bn, mask=valid, other=0)
+        acc = tl.fma(a.to(tl.float32), b.to(tl.float32), acc)
+    result = alpha * acc
+    if HAS_C:
+        c = tl.load(c_ptr + rows * stride_cm + cols * stride_cn, mask=valid, other=0)
+        result += beta * c.to(tl.float32)
+    tl.store(out_ptr + rows * stride_dm + cols * stride_dn, result, mask=valid)
+
+
 def _is_default_2d_gett_case(a, b, c, mode_a, mode_b, mode_c, mode_d):
     if a.ndim != 2 or b.ndim != 2:
         return False
@@ -215,6 +233,25 @@ def _make_prepared_gett_launcher(a, b, c, out, *, trans_a=False, trans_b=False):
     stride_cn = c.stride(1) if c is not None else 0
     stride_dm, stride_dn = out.stride(0), out.stride(1)
     has_c = c is not None
+
+    if _USE_SMALL_K_KERNEL and K < _MIN_DOT_K:
+        a_row_stride, a_k_stride = (stride_ak, stride_am) if trans_a else (stride_am, stride_ak)
+        b_k_stride, b_col_stride = (stride_bn, stride_bk) if trans_b else (stride_bk, stride_bn)
+        block_size = 128
+        small_grid = (triton.cdiv(M * N, block_size),)
+
+        def _launch_small_k(a_tensor, b_tensor, c_tensor, out_tensor, alpha, beta):
+            if M and N:
+                _gett_small_k_kernel[small_grid](
+                    a_tensor, b_tensor, c_tensor, out_tensor, M, N, K,
+                    a_row_stride, a_k_stride, b_k_stride, b_col_stride,
+                    stride_cm, stride_cn, stride_dm, stride_dn, alpha, beta,
+                    HAS_C=has_c, BLOCK_SIZE=block_size, num_warps=2,
+                )
+            return out_tensor
+
+        return _launch_small_k
+
     grid = lambda meta: (triton.cdiv(M, meta["BLOCK_M"]) * triton.cdiv(N, meta["BLOCK_N"]),)
 
     def _launch(a_tensor, b_tensor, c_tensor, out_tensor, alpha, beta):

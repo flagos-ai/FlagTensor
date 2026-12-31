@@ -44,6 +44,10 @@ from typing import Callable, Optional
 
 import torch
 
+from flagtensor.torch_baseline import (
+    TorchBlockSparseContractionBaseline as CuTensorBlockSparseContraction,
+)
+
 try:
     import torch_npu  # noqa: F401  — registers `npu` device / aten kernels
     _TORCH_NPU_AVAILABLE = True
@@ -425,10 +429,8 @@ class CuTensorElementwiseTrinary(CuTensorTrinary):
     pass
 
 
-# Block-sparse contraction baseline. The cuTensor version falls back to a
-# dense contraction when cuTensor's block-sparse API is unavailable, so on
-# Ascend we simply re-use the existing ``flagtensor.cutensor.BlockSparseTensorContraction``
-# class which already does dense fallback when cuTensor is missing.
+# Preserve the legacy proxy. The benchmark resolves CuTensorBlockSparseContraction
+# above, whose shared PyTorch implementation applies the output sparsity mask.
 def _import_block_sparse_baseline():
     from flagtensor.cutensor import BlockSparseTensorContraction as _BSPC
     return _BSPC
@@ -495,7 +497,7 @@ __all__ = (
         "TorchNpuUnary", "TorchNpuBinary", "torch_npu_available",
         "CuTensorContraction", "CuTensorContractionTrinary",
         "CuTensorTrinary", "CuTensorElementwiseTrinary",
-        "BlockSparseTensorContraction",
+        "CuTensorBlockSparseContraction", "BlockSparseTensorContraction",
     ]
     + list(_UNARY_CLASSES.keys())
     + list(_BINARY_CLASSES.keys())
